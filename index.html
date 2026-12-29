@@ -550,7 +550,23 @@ function buildCourses(){
 }
 const courseNames = () => Object.keys(COURSES);
 const hasContent = c => c.mcq.length || c.cards.length || c.essay.length;
+/* ================= Final Test ================= */
+const FINAL_PREFIX = 'final:';
+const FINAL_COURSES = ['Digital Business Transformation', 'E-Business Strategy and Implementation'];
+const finalNames = () => FINAL_COURSES.filter(n => BANKS.some(b => b.final && b.course === n));
+function finalCourse(name){
+  const c = newCourse('Final Test \u00b7 ' + name); c.key = FINAL_PREFIX + name;
+  for (const b of BANKS){
+    if (!b.final || b.course !== name) continue;
+    for (const q of (b.mcq||[])) c.mcq.push(Object.assign({session:b.session, course:name}, q));
+    for (const f of (b.flashcards||[])) c.cards.push(Object.assign({session:b.session, course:name}, f));
+    for (const e of (b.essay||[])) c.essay.push(Object.assign({session:b.session, course:name}, e));
+  }
+  c.materi = MATERI.filter(m => m.final && m.course === name).sort((a,b)=>(a.order||0)-(b.order||0));
+  return c;
+}
 function getCourse(key){
+  if (String(key).startsWith(FINAL_PREFIX)) return finalCourse(key.slice(FINAL_PREFIX.length));
   if (key !== ALL_KEY) return COURSES[key];
   if (!ALL){
     ALL = newCourse(ALL_LABEL); ALL.key = ALL_KEY;
@@ -565,10 +581,11 @@ function getCourse(key){
 }
 const studyNames = () => {
   const n = courseNames().filter(k => hasContent(COURSES[k]));
-  return courseNames().length >= 2 ? [ALL_KEY, ...n] : n;
+  const list = courseNames().length >= 2 ? [ALL_KEY, ...n] : n;
+  return [...list, ...finalNames().map(x => FINAL_PREFIX + x)];
 };
 const defaultCourse = () => courseNames().find(k => hasContent(COURSES[k])) || courseNames()[0];
-const cLabel = k => k === ALL_KEY ? ALL_LABEL : k;
+const cLabel = k => k === ALL_KEY ? ALL_LABEL : String(k).startsWith('final:') ? 'Final Test \u00b7 ' + k.slice(6) : k;
 const daysTo = d => Math.round((new Date(d + 'T00:00:00') - new Date(dkey() + 'T00:00:00')) / DAY);
 const dateID = d => new Date(d + 'T00:00:00').toLocaleDateString('id-ID', {weekday:'long', day:'numeric', month:'short'});
 const topicsOf = (items) => { const m = {}; for (const i of items){ m[i.topic] = (m[i.topic]||0)+1; } return m; };
@@ -643,6 +660,7 @@ function courseSelect(value, onchange, list){
 /* ================= Router ================= */
 const ROUTES = [
   ['', 'Dashboard', viewDashboard],
+  ['final', 'Final Test', viewFinal],
   ['tasks', 'Tugas', viewTasks],
   ['materi', 'Materi', viewMateri],
   ['catatan', 'Catatan Winston', viewCatatan],
@@ -806,6 +824,39 @@ function viewDashboard(){
       h('td',null,x.course),
       h('td',null,`${x.correct}/${x.total} (${pct(x.correct,x.total)}%)`),
       h('td',{class:'muted'},`${Math.round(x.secs/60)} / ${x.durationMin} mnt`)))))));
+  mount(root);
+}
+
+/* ================= Final Test (tab) ================= */
+function viewFinal(){
+  const root = h('div');
+  root.append(h('h1',null,'Final Test'),
+    h('p',{class:'sub'},'Materi dan latihan baru setelah pertengahan semester. Cakupan ujian final belum dipastikan: cek ke dosen atau Exam Apps apakah materi sebelumnya ikut.'));
+  for (const name of finalNames()){
+    const c = finalCourse(name);
+    const go = to => () => { pending = {course:c.key}; nav(to); };
+    const seen = c.mcq.filter(q=>S.mcq[q.id]);
+    const n = seen.reduce((a,q)=>a+S.mcq[q.id].n,0), ok = seen.reduce((a,q)=>a+S.mcq[q.id].c,0);
+    const read = c.materi.filter(m=>S.materi[m.id]).length;
+    const older = COURSES[name].materi.filter(m=>!m.final);
+    root.append(h('h2',null,name),
+      h('div',{class:'card',style:'margin-bottom:14px'},
+        h('div',{class:'muted'},`Materi: ${read}/${c.materi.length} dibaca`), bar(pct(read,c.materi.length)),
+        h('div',{class:'muted',style:'margin-top:10px'},`Quiz: ${seen.length}/${c.mcq.length} soal pernah dicoba \u00b7 akurasi ${n?pct(ok,n)+'%':'-'} \u00b7 ${c.cards.length} flashcards \u00b7 ${c.essay.length} essay`), bar(pct(seen.length,c.mcq.length),'ok'),
+        h('div',{class:'row',style:'margin-top:14px'},
+          h('button',{class:'btn primary',onclick:go('quiz')},'Quiz'),
+          h('button',{class:'btn',onclick:go('cards')},'Flashcards'),
+          h('button',{class:'btn',onclick:go('essay')},'Essay'),
+          h('button',{class:'btn',onclick:go('exam')},'Simulasi ujian'))),
+      h('div',{class:'grid'},c.materi.map(m=>h('div',{class:'card'},
+        h('div',{class:'row'},h('span',{class:'chip'},m.session),h('span',{class:'sp'}),
+          S.materi[m.id]?h('span',{class:'chip ok'},'sudah dibaca'):h('span',{class:'chip'},'belum dibaca')),
+        h('h3',{style:'margin:10px 0'},m.title),
+        h('button',{class:'btn small primary',onclick:()=>openMateri(m.id)},S.materi[m.id]?'Baca lagi':'Baca')))),
+      h('div',{class:'card'},
+        h('p',{class:'muted',style:'margin-top:0'},'Kalau final mencakup semua sesi, materi awal ada di sini:'),
+        h('div',{class:'row'},older.map(m=>h('button',{class:'btn small',onclick:()=>openMateri(m.id)},m.kind==='Ringkasan Semua Sesi'?'Ringkasan semua sesi':m.session)))));
+  }
   mount(root);
 }
 
